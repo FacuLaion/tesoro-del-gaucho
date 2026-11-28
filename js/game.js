@@ -1,15 +1,15 @@
-// El juego que ven los chicos: portada, acertijo, búsqueda con brújula, hallazgo y final.
-import { distanceM, bearingDeg, angleDiff, temperature, cardinal, nearRadius } from './geo.js';
+// La misión que juegan los chicos: portada, transmisión (acertijo), búsqueda, hallazgo y final.
+import { distanceM } from './geo.js';
 import { matches, normalize, letterHint } from './text.js';
-import { watchPosition, requestCompass, watchHeading, keepAwake } from './sensors.js';
+import { crearRastreo } from './rastreo.js';
+import { prepararTerreno, celdasCerca } from './terreno.js';
+import { crearMapa } from './mapa.js';
+import { pantallaBusqueda } from './busqueda.js';
 import * as H from './story.js';
 import { $, esc, render, toast, vibrate, storage, stars } from './ui.js';
 
 const MAX_ESTRELLAS = 3;
-const FLECHA = `<svg viewBox="0 0 100 100" aria-hidden="true">
-  <polygon points="50,3 64,52 50,45 36,52" fill="#a63c2b" stroke="#3b2616" stroke-width="1.5"/>
-  <polygon points="50,97 60,54 50,60 40,54" fill="#8a7a63" stroke="#3b2616" stroke-width="1.5"/>
-  <circle cx="50" cy="52" r="5" fill="#c98a1b" stroke="#3b2616" stroke-width="1.5"/></svg>`;
+const RADIO_DESCUBRIR_M = 15;
 
 /**
  * @param {import('./store.js').Juego} game
@@ -18,18 +18,22 @@ const FLECHA = `<svg viewBox="0 0 100 100" aria-hidden="true">
  */
 export function startGame(game, id, { canEdit = false } = {}) {
   const stops = game.stops;
-  const n = stops.length;
+  const etapas = stops.filter((s) => s.tipo !== 'referencia');
+  const tesoros = etapas.filter((s) => s.tipo === 'tesoro');
+  const n = etapas.length;
   const pkey = `tesoro:progreso:${id}`;
-  const sens = { activo: false, pos: null, gpsError: null, heading: null, headingAt: 0, course: null, courseAt: 0, courseFrom: null, compass: 'pendiente', hist: [] };
-  let prog = cargar();
-  let raf = 0;
-  let reloj = 0;
-  let flecha = 0;
-  let rosa = 0;
-  let estabaCerca = false;
+  const rastreo = crearRastreo();
+  const terreno = prepararTerreno(game.perimetro, stops);
+  const prog = cargar();
+  const celdas = new Set(prog.celdas);
+  const revelados = new Set(prog.revelados);
+  let mapa = crearMapa(null, null, []);
+  let zona = null;
+  let alFix = () => {};
+  let limpiar = () => {};
 
   function nuevo() {
-    return { etapa: 0, fase: 'inicio', ayudas: [], fallos: [], estrellas: [], equipo: '', inicio: 0, fin: 0 };
+    return { etapa: 0, fase: 'inicio', ayudas: [], fallos: [], estrellas: [], equipo: '', inicio: 0, fin: 0, celdas: [], revelados: [] };
   }
   function cargar() {
     const p = storage.get(pkey);
@@ -37,8 +41,16 @@ export function startGame(game, id, { canEdit = false } = {}) {
     return { ...nuevo(), ...p };
   }
   const guardar = () => storage.set(pkey, prog);
+  function reiniciar() {
+    storage.del(pkey);
+    Object.assign(prog, nuevo());
+    celdas.clear();
+    revelados.clear();
+    pintar();
+  }
   const usadas = (i = prog.etapa) => prog.ayudas[i] ?? 0;
   const estrellasDe = (i = prog.etapa) => Math.max(1, MAX_ESTRELLAS - usadas(i));
+  const explorado = () => (terreno?.celdas.length ? Math.round((100 * celdas.size) / terreno.celdas.length) : 0);
 
   function ir(fase) {
     prog.fase = fase;
@@ -46,91 +58,91 @@ export function startGame(game, id, { canEdit = false } = {}) {
     pintar();
   }
   function pintar() {
-    cancelAnimationFrame(raf);
-    clearInterval(reloj);
+    limpiar();
+    limpiar = () => {};
+    alFix = () => {};
+    zona = null;
     const pantallas = { acertijo: pAcertijo, busqueda: pBusqueda, hallazgo: pHallazgo, final: pFinal };
     (pantallas[prog.fase] ?? pPortada)();
   }
-  const barra = () => `<header class="barra"><span>Tesoro ${prog.etapa + 1} de ${n}</span>
+
+  const barra = () => `<header class="barra">
+    <span class="chips" aria-hidden="true">${etapas.map((s, i) =>
+      `<i class="${i < prog.etapa ? 'hecho' : i === prog.etapa ? 'actual' : ''}${s.tipo === 'tesoro' ? ' tesoro' : ''}"></i>`).join('')}</span>
+    <span class="etiqueta">Etapa ${prog.etapa + 1}/${n}</span>
     <span class="estrellas" aria-label="${estrellasDe()} de ${MAX_ESTRELLAS} estrellas">${stars(estrellasDe())}</span></header>`;
 
-  // ---------- Sensores ----------
-  async function iniciarSensores() {
-    if (sens.activo) return;
-    sens.activo = true;
-    const permiso = requestCompass(); // tiene que salir dentro del toque del botón
-    watchPosition(onFix, (e) => {
-      sens.gpsError = e;
-      estado();
-    });
-    // Se escucha la brújula siempre: hay navegadores que informan mal el permiso
-    // pero igual mandan lecturas. Si no llega nada, la flecha se guía por los pasos.
-    watchHeading((h) => {
-      sens.heading = h;
-      sens.headingAt = Date.now();
-    });
-    sens.compass = await permiso;
-    keepAwake();
-    document.addEventListener('visibilitychange', () => {
-      if (document.visibilityState === 'visible') keepAwake();
-    });
+  // ---------- Mapa y exploración ----------
+  const htmlMapa = () => (terreno ? `<div class="panel panel-mapa"><div id="mapa" class="mapa"></div>
+    <p id="mapa-datos" class="etiqueta mapa-datos"></p></div>` : '');
+
+  function montarMapa() {
+    mapa = crearMapa($('#mapa'), terreno, stops);
+    pintarMapa();
+  }
+  function pintarMapa() {
+    mapa.actualizar({ pos: rastreo.s.pos, rumbo: rastreo.rumbo(), exploradas: celdas, revelados, zona });
+    const datos = $('#mapa-datos');
+    if (datos) datos.textContent = `Explorado ${explorado()}% · Lugares ${revelados.size}/${stops.length}`;
+  }
+  function revelar(stop) {
+    if (revelados.has(stop.id)) return false;
+    revelados.add(stop.id);
+    prog.revelados = [...revelados];
+    return true;
   }
 
-  function onFix(p) {
-    sens.pos = p;
-    sens.gpsError = null;
-    // Rumbo "por pasos": sirve cuando el teléfono no tiene brújula.
-    if (!sens.courseFrom) sens.courseFrom = p;
-    else if (p.acc <= 25 && distanceM(sens.courseFrom, p) >= 5) {
-      sens.course = bearingDeg(sens.courseFrom, p);
-      sens.courseAt = p.t;
-      sens.courseFrom = p;
+  /** En cada lectura de GPS: marca celdas recorridas y descubre lugares cercanos. */
+  function explorar() {
+    const pos = rastreo.s.pos;
+    if (!pos || pos.acc > 25 || prog.fase === 'inicio' || prog.fase === 'final') return;
+    let cambio = false;
+    if (terreno) {
+      for (const i of celdasCerca(terreno, terreno.proyectar(pos))) {
+        if (!celdas.has(i)) {
+          celdas.add(i);
+          cambio = true;
+        }
+      }
+      prog.celdas = [...celdas];
     }
-    if (prog.fase === 'busqueda') {
-      sens.hist.push({ t: p.t, d: distanceM(p, stops[prog.etapa]) });
-      if (sens.hist.length > 30) sens.hist.shift();
+    for (const s of stops) {
+      if (!revelados.has(s.id) && distanceM(pos, s) <= RADIO_DESCUBRIR_M) {
+        revelar(s);
+        cambio = true;
+        vibrate(60);
+        toast(`Lugar descubierto: ${s.icono} ${s.nombre}`);
+      }
     }
-    estado();
+    if (cambio) guardar();
   }
-
-  /** Hacia dónde mira el jugador: brújula si hay, si no el rumbo de sus pasos. */
-  function rumbo() {
-    const ahora = Date.now();
-    if (sens.heading !== null && ahora - sens.headingAt < 3000) return sens.heading;
-    if (sens.course !== null && ahora - sens.courseAt < 20000) return sens.course;
-    return null;
-  }
-
-  function tendencia() {
-    const ult = sens.hist[sens.hist.length - 1];
-    if (!ult) return '';
-    const ref = sens.hist.find((x) => ult.t - x.t >= 4000 && ult.t - x.t <= 15000);
-    if (!ref) return '';
-    if (ref.d - ult.d > 2.5) return '▲ Se están acercando';
-    if (ult.d - ref.d > 2.5) return '▼ Se están alejando';
-    return '';
-  }
+  rastreo.alCambiar(() => {
+    explorar();
+    pintarMapa();
+    alFix();
+  });
 
   // ---------- Portada ----------
   function pPortada() {
     const enCurso = prog.fase !== 'inicio';
+    const historia = game.historia || H.generarHistoria({ exploradores: game.exploradores, tesoros: tesoros.length || 1 });
     render(`<section class="pantalla portada">
-      <p class="sobretitulo">El cuaderno de Don Ciriaco Luna</p>
+      <p class="etiqueta parpadeo">Rastreador ${H.RASTREADOR} · señal detectada</p>
       <h1>${H.TITULO}</h1>
-      <div class="papel">${
+      <div class="panel">${
         enCurso
-          ? `<p>El cuaderno quedó abierto en la hoja ${prog.etapa + 1} de ${n}. La brújula los está esperando.</p>`
-          : H.intro(n).map((p) => `<p>${p}</p>`).join('')
+          ? `<p>Misión en curso: etapa ${prog.etapa + 1} de ${n}. La señal los está esperando.</p>`
+          : historia.split(/\n{2,}/).map((p) => `<p>${esc(p)}</p>`).join('')
       }</div>
       ${enCurso ? '' : `<label class="campo">Nombre del equipo
         <input id="equipo" maxlength="24" autocomplete="off" placeholder="Los Baqueanos"></label>`}
-      <button id="empezar" class="btn principal">${enCurso ? 'Seguir la aventura' : 'Abrir el cuaderno'}</button>
-      <p class="nota">El teléfono te va a pedir permiso para usar la ubicación y la brújula: decile que sí, sin eso la brújula del gaucho no funciona.</p>
+      <button id="empezar" class="btn principal">${enCurso ? 'Retomar la misión' : 'Iniciar la misión'}</button>
+      <p class="nota">El teléfono va a pedir permiso para usar la ubicación y el movimiento. Acepten los dos: sin eso el rastreador no funciona.</p>
       ${enCurso ? '<button id="reiniciar" class="enlace">Empezar de cero</button>' : ''}
-      ${canEdit ? '<a class="enlace" href="#crear">✎ Editar el juego</a>' : ''}
+      ${canEdit ? '<a class="enlace" href="#director">Abrir la consola del director</a>' : ''}
     </section>`);
     $('#empezar').addEventListener('click', () => {
-      iniciarSensores();
+      rastreo.iniciar();
       if (!enCurso) {
         prog.equipo = $('#equipo').value.trim().slice(0, 24);
         prog.inicio = Date.now();
@@ -140,35 +152,34 @@ export function startGame(game, id, { canEdit = false } = {}) {
       pintar();
     });
     $('#reiniciar')?.addEventListener('click', () => {
-      if (!confirm('¿Borrar el avance y empezar de cero?')) return;
-      storage.del(pkey);
-      prog = nuevo();
-      pintar();
+      if (confirm('¿Borrar el avance y empezar de cero?')) reiniciar();
     });
   }
 
-  // ---------- Acertijo ----------
+  // ---------- Transmisión (acertijo) ----------
   function pAcertijo() {
     const i = prog.etapa;
-    const a = H.acertijoDe(stops[i], i);
+    const a = H.acertijoDe(etapas[i], i);
     render(`<section class="pantalla">${barra()}
-      <div class="papel">
-        <p class="sobretitulo">${H.ordinal(i)} hoja del cuaderno</p>
-        <p class="cuento">${H.hoja(i, n)}</p>
+      <div class="panel">
+        <p class="etiqueta">Transmisión ${String(i + 1).padStart(2, '0')} · entrante</p>
+        <p class="cuento">${H.transmision(i, n)}</p>
         <p class="acertijo">${esc(a.texto)}</p>
       </div>
       <form id="f-acertijo" class="fila-entrada">
-        <input id="resp" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Tu respuesta" aria-label="Tu respuesta">
-        <button class="btn principal">Responder</button>
+        <input id="resp" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Respuesta" aria-label="Respuesta">
+        <button class="btn principal">Descifrar</button>
       </form>
       <p id="msg" class="msg" role="status"></p>
       <div id="extra"></div>
+      ${htmlMapa()}
     </section>`);
+    montarMapa();
     const pintarExtra = () => {
-      const f = prog.fallos[i] ?? 0;
+      const fallos = prog.fallos[i] ?? 0;
       $('#extra').innerHTML =
-        (f >= 2 ? `<p class="ayuda-caja">Una manito: ${esc(letterHint(a.respuestas[0]))}</p>` : '') +
-        (f >= 5 ? '<button id="pasar" class="enlace">El gaucho se apiada: pasar al siguiente paso</button>' : '');
+        (fallos >= 2 ? `<p class="ayuda-caja">Una manito: ${esc(letterHint(a.respuestas[0]))}</p>` : '') +
+        (fallos >= 5 ? '<button id="pasar" class="enlace">El gaucho se apiada: pasar al siguiente paso</button>' : '');
       $('#pasar')?.addEventListener('click', () => ir('busqueda'));
     };
     pintarExtra();
@@ -178,8 +189,7 @@ export function startGame(game, id, { canEdit = false } = {}) {
       if (!normalize(valor)) return;
       if (matches(valor, a.respuestas)) {
         vibrate([80, 60, 160]);
-        toast('¡Correcto! La brújula tiembla y se despierta.');
-        sens.hist = [];
+        toast('¡Descifrado! La brújula del gaucho se despierta.');
         ir('busqueda');
         return;
       }
@@ -192,144 +202,52 @@ export function startGame(game, id, { canEdit = false } = {}) {
   }
 
   // ---------- Búsqueda ----------
-  function ayudasDe(stop) {
-    const lista = [];
-    if (stop.pistaExtra) lista.push({ tipo: 'pista', titulo: 'Otra pista' });
-    if (stop.foto) lista.push({ tipo: 'foto', titulo: 'Foto del lugar' });
-    lista.push({ tipo: 'metros', titulo: 'Brújula de precisión' });
-    return lista;
-  }
-
   function pBusqueda() {
-    const i = prog.etapa;
-    const stop = stops[i];
-    const ayudas = ayudasDe(stop);
-    const abiertas = ayudas.slice(0, usadas(i));
-    const quedan = ayudas.length - abiertas.length;
-    estabaCerca = false;
-    render(`<section class="pantalla">${barra()}
-      <div class="papel pista"><p class="sobretitulo">Pista del gaucho</p><p class="cuento">«${esc(stop.pista)}»</p></div>
-      <div id="zona" class="zona">
-        <div class="brujula" id="brujula">
-          <div class="rosa" id="rosa"><span class="n">N</span><span class="e">E</span><span class="s">S</span><span class="o">O</span></div>
-          <div class="flecha" id="flecha">${FLECHA}</div>
-          <div class="pulso" aria-hidden="true"></div>
-        </div>
-        <p id="temp" class="temp">…</p>
-        <p id="metros" class="metros" ${abiertas.some((a) => a.tipo === 'metros') ? '' : 'hidden'}></p>
-        <p id="tendencia" class="tendencia"></p>
-        <p id="aviso" class="aviso" role="status"></p>
-        <p id="gps" class="gps"></p>
-      </div>
-      <div id="ayudas">${abiertas.map((a) => vistaAyuda(a, stop)).join('')}</div>
-      ${quedan ? `<button id="pedir" class="btn">Pedir ayuda al gaucho (cuesta 1 ★ · ${quedan === 1 ? 'queda 1' : `quedan ${quedan}`})</button>` : ''}
-      <form id="f-hallazgo" class="papel hallazgo">
-        <p class="sobretitulo">¿Lo encontraron?</p>
-        ${stop.codigo ? `<label class="campo">Palabra secreta que está junto al tesoro
-          <input id="codigo" autocomplete="off" autocapitalize="characters" spellcheck="false"></label>` : ''}
-        <button class="btn principal">¡Lo encontramos!</button>
-        <p id="msg" class="msg" role="status"></p>
-      </form>
-    </section>`);
-    $('#pedir')?.addEventListener('click', () => {
-      prog.ayudas[i] = usadas(i) + 1;
-      guardar();
-      pintar();
+    limpiar = pantallaBusqueda({
+      stop: etapas[prog.etapa],
+      prog,
+      rastreo,
+      barra,
+      htmlMapa,
+      montarMapa,
+      usadas,
+      pedirAyuda() {
+        prog.ayudas[prog.etapa] = usadas() + 1;
+        guardar();
+        pintar();
+      },
+      ponerZona(z) {
+        zona = z;
+        pintarMapa();
+      },
+      girarMapa: (rumbo) => mapa.girar(rumbo),
+      escucharFix(f) {
+        alFix = f;
+      },
+      encontrado() {
+        prog.estrellas[prog.etapa] = estrellasDe();
+        revelar(etapas[prog.etapa]);
+        vibrate([120, 60, 120, 60, 300]);
+        ir('hallazgo');
+      },
     });
-    $('#f-hallazgo').addEventListener('submit', (e) => {
-      e.preventDefault();
-      if (stop.codigo) {
-        if (normalize($('#codigo').value) !== normalize(stop.codigo)) {
-          $('#msg').textContent = 'Esa no es la palabra secreta. Fijate bien en el papelito que está con el tesoro.';
-          return;
-        }
-      } else if (!estabaCerca && !confirm('La brújula dice que todavía no llegaron. ¿Seguro que ya tienen el tesoro en la mano?')) {
-        return;
-      }
-      prog.estrellas[i] = estrellasDe(i);
-      vibrate([120, 60, 120, 60, 300]);
-      ir('hallazgo');
-    });
-    estado();
-    reloj = setInterval(estado, 1000);
-    raf = requestAnimationFrame(girar);
-  }
-
-  function vistaAyuda(a, stop) {
-    if (a.tipo === 'pista') return `<div class="ayuda-caja"><strong>Otra pista:</strong> ${esc(stop.pistaExtra)}</div>`;
-    if (a.tipo === 'foto') return `<figure class="ayuda-caja foto"><img src="${stop.foto}" alt="Foto del lugar donde está escondido el tesoro"><figcaption>Así se ve el lugar.</figcaption></figure>`;
-    return '<div class="ayuda-caja"><strong>Brújula de precisión:</strong> ahora ves cuántos metros faltan.</div>';
-  }
-
-  /** Actualiza los textos de la búsqueda (temperatura, avisos, señal). */
-  function estado() {
-    const zona = $('#zona');
-    if (!zona || prog.fase !== 'busqueda') return;
-    const stop = stops[prog.etapa];
-    if (!sens.pos) {
-      zona.className = 'zona sin-rumbo';
-      $('#temp').textContent = '…';
-      $('#gps').textContent = '';
-      $('#aviso').textContent = errorGps(sens.gpsError) ?? 'Buscando señal de GPS… Salgan a cielo abierto.';
-      return;
-    }
-    const d = distanceM(sens.pos, stop);
-    const cerca = d <= nearRadius(sens.pos.acc);
-    const banda = cerca ? temperature(0) : temperature(d);
-    const h = rumbo();
-    zona.className = `zona t-${banda.key}${cerca ? ' cerca' : ''}${h === null ? ' sin-rumbo' : ''}`;
-    $('#temp').textContent = banda.label;
-    $('#metros').textContent = `Faltan unos ${Math.round(d)} m`;
-    $('#tendencia').textContent = cerca ? '' : tendencia();
-    if (cerca) {
-      $('#aviso').textContent = 'Están encima del tesoro. Guarden el teléfono y busquen con los ojos.';
-      if (!estabaCerca) vibrate([200, 100, 200]);
-    } else if (h === null) {
-      $('#aviso').textContent = `Caminen unos pasos para que la flecha se oriente. El tesoro está hacia el ${cardinal(bearingDeg(sens.pos, stop))}.`;
-    } else {
-      $('#aviso').textContent = 'Sigan la flecha roja.';
-    }
-    estabaCerca = cerca;
-    const acc = Math.round(sens.pos.acc);
-    $('#gps').textContent =
-      `GPS ±${acc} m` +
-      (acc > 20 ? ' · señal floja: aléjense de árboles y techos' : '') +
-      (cerca || Date.now() - sens.headingAt < 3000 ? '' : ' · sin brújula: la flecha se guía por sus pasos') +
-      (sens.compass === 'denied' && sens.heading === null ? ' (para activarla, cierren esta pestaña, abran de nuevo el juego y acepten el permiso de movimiento)' : '');
-  }
-
-  function errorGps(e) {
-    if (!e) return null;
-    if (e.code === 1) return 'El teléfono no dio permiso de ubicación. Actívenlo en los ajustes del navegador para esta página y vuelvan a cargarla.';
-    if (e.code === 0) return 'Este teléfono no tiene GPS disponible en el navegador.';
-    return 'No encuentro señal de GPS. Salgan a cielo abierto y esperen unos segundos.';
-  }
-
-  /** Gira la flecha y la rosa suavemente, sin saltos al pasar por el norte. */
-  function girar() {
-    const el = $('#flecha');
-    if (!el) return;
-    const h = rumbo();
-    if (sens.pos && h !== null) {
-      const objetivo = bearingDeg(sens.pos, stops[prog.etapa]) - h;
-      flecha += angleDiff(objetivo, flecha) * 0.18;
-      rosa += angleDiff(-h, rosa) * 0.18;
-      el.style.transform = `rotate(${flecha.toFixed(1)}deg)`;
-      $('#rosa').style.transform = `rotate(${rosa.toFixed(1)}deg)`;
-    }
-    raf = requestAnimationFrame(girar);
   }
 
   // ---------- Hallazgo y final ----------
   function pHallazgo() {
     const i = prog.etapa;
+    const stop = etapas[i];
     const ultimo = i === n - 1;
+    const esTesoro = stop.tipo === 'tesoro';
+    const k = tesoros.indexOf(stop) + 1;
     render(`<section class="pantalla centro">${barra()}
-      <p class="cofre" aria-hidden="true">🪙</p>
-      <h1>${H.hallazgo(i, n)}</h1>
+      <p class="emblema" aria-hidden="true">${esTesoro ? '◆' : '◇'}</p>
+      <p class="etiqueta">${esc(stop.icono)} ${esc(stop.nombre)}</p>
+      <h1>${esTesoro ? `Tesoro ${k} de ${tesoros.length} desbloqueado` : 'Pista recuperada'}</h1>
       <p class="estrellas grande" aria-label="${prog.estrellas[i]} de ${MAX_ESTRELLAS} estrellas">${stars(prog.estrellas[i] ?? 1)}</p>
-      ${stops[i].premio ? `<div class="papel premio"><p class="sobretitulo">Este tesoro vale por</p><p class="premio-texto">${esc(stops[i].premio)}</p></div>` : ''}
-      <button id="seguir" class="btn principal">${ultimo ? 'Ver el final' : 'Pasar a la siguiente hoja'}</button>
+      ${esTesoro && stop.premio ? `<div class="panel premio"><p class="etiqueta">Este tesoro vale por</p><p class="premio-texto">${esc(stop.premio)}</p></div>` : ''}
+      ${esTesoro ? '' : '<div class="panel"><p>La señal se mueve: hay una nueva transmisión del gaucho.</p></div>'}
+      <button id="seguir" class="btn principal">${ultimo ? 'Ver el final' : 'Siguiente transmisión'}</button>
     </section>`);
     $('#seguir').addEventListener('click', () => {
       if (ultimo) {
@@ -343,24 +261,28 @@ export function startGame(game, id, { canEdit = false } = {}) {
   }
 
   function pFinal() {
-    const total = prog.estrellas.reduce((a, b) => a + (b ?? 0), 0);
+    const total = etapas.reduce((a, _, i) => a + (prog.estrellas[i] ?? 0), 0);
     const min = prog.inicio && prog.fin ? Math.max(1, Math.round((prog.fin - prog.inicio) / 60000)) : null;
     render(`<section class="pantalla centro">
-      <p class="sobretitulo">Fin del cuaderno</p>
-      <h1>¡Tesoro completo!</h1>
+      <p class="etiqueta">Fin de la transmisión</p>
+      <h1>¡Misión cumplida!</h1>
       ${prog.equipo ? `<p class="equipo">Equipo ${esc(prog.equipo)}</p>` : ''}
-      <p class="estrellas grande">${total} de ${n * MAX_ESTRELLAS} ★${min ? ` · ${min} min` : ''}</p>
-      <div class="papel">${H.final(esc(game.anfitrion)).map((p) => `<p>${p}</p>`).join('')}</div>
-      <div class="papel"><p class="sobretitulo">Premios ganados</p>
-        <ol class="premios">${stops.map((s, i) => `<li><span>${esc(s.premio || 'Parte del tesoro')}</span><span class="estrellas">${stars(prog.estrellas[i] ?? 1)}</span></li>`).join('')}</ol>
+      <div class="marcador">
+        <div><strong>${total}/${n * MAX_ESTRELLAS}</strong><span class="etiqueta">Estrellas</span></div>
+        ${min ? `<div><strong>${min}′</strong><span class="etiqueta">Tiempo</span></div>` : ''}
+        ${terreno ? `<div><strong>${explorado()}%</strong><span class="etiqueta">Explorado</span></div>` : ''}
+        <div><strong>${revelados.size}/${stops.length}</strong><span class="etiqueta">Lugares</span></div>
       </div>
+      <div class="panel">${H.final(game.anfitrion).map((p) => `<p>${esc(p)}</p>`).join('')}</div>
+      ${tesoros.length ? `<div class="panel"><p class="etiqueta">Premios ganados</p>
+        <ol class="premios">${tesoros.map((s) => `<li><span>${esc(s.premio || 'Parte del tesoro')}</span>
+          <span class="estrellas">${stars(prog.estrellas[etapas.indexOf(s)] ?? 1)}</span></li>`).join('')}</ol></div>` : ''}
+      ${htmlMapa()}
       <button id="otra" class="enlace">Jugar de nuevo</button>
     </section>`);
+    montarMapa();
     $('#otra').addEventListener('click', () => {
-      if (!confirm('¿Borrar el avance y jugar de nuevo?')) return;
-      storage.del(pkey);
-      prog = nuevo();
-      pintar();
+      if (confirm('¿Borrar el avance y jugar de nuevo?')) reiniciar();
     });
   }
 

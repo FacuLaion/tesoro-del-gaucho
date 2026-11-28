@@ -1,49 +1,58 @@
 // La historia de Don Ciriaco Luna y el banco de acertijos. Módulo puro.
 
 export const TITULO = 'El tesoro del gaucho';
+export const RASTREADOR = 'C1R1-4C0';
 
-const ORDINALES = ['Primera', 'Segunda', 'Tercera', 'Cuarta', 'Quinta', 'Sexta'];
-const NUMEROS = ['', 'una sola parte', 'dos partes', 'tres partes', 'cuatro partes', 'cinco partes', 'seis partes'];
+const PARTES = ['', '', 'dos partes', 'tres partes', 'cuatro partes', 'cinco partes', 'seis partes'];
 
-export const ordinal = (i) => ORDINALES[i] ?? `Hoja ${i + 1}`;
-
-/** Párrafos de la portada. */
-export function intro(n) {
-  return [
-    'Hace más de cien años andaba por estos campos un gaucho al que llamaban Don Ciriaco Luna. Nadie conocía la tierra como él, y decían que su brújula de plata no apuntaba al norte: apuntaba a lo que uno más quería encontrar.',
-    `Antes de su último viaje, Don Ciriaco guardó su tesoro en ${NUMEROS[n] ?? `${n} partes`} y lo escondió en esta misma chacra. Dejó un cuaderno con acertijos y una promesa: «Mi brújula va a guiar solo a quien tenga la cabeza despierta y el paso firme».`,
-    'Hoy ese cuaderno llegó a tus manos.',
-  ];
+/** "Ana", "Ana y Beto", "Ana, Beto e Inés". */
+export function enumerar(nombres) {
+  const n = nombres.map((x) => String(x).trim()).filter(Boolean);
+  if (n.length < 2) return n[0] ?? '';
+  const ultimo = n[n.length - 1];
+  const y = /^h?i/i.test(ultimo) ? 'e' : 'y';
+  return `${n.slice(0, -1).join(', ')} ${y} ${ultimo}`;
 }
 
-/** Lo que dice el gaucho al abrir cada hoja del cuaderno. */
-export function hoja(i, n) {
+/**
+ * Arma la historia de la portada con los nombres de los exploradores
+ * y la cantidad de tesoros. Los párrafos van separados por una línea en blanco.
+ */
+export function generarHistoria({ exploradores = [], tesoros = 3 } = {}) {
+  const quienes = enumerar(exploradores);
+  const reparto =
+    tesoros > 1
+      ? `repartió su tesoro en ${PARTES[tesoros] ?? `${tesoros} partes`} por esta chacra`
+      : 'escondió su tesoro en esta chacra';
+  return [
+    'Hace más de cien años, el gaucho Don Ciriaco Luna recorría estos campos con una brújula de plata que no apuntaba al norte: apuntaba a lo que uno más quería encontrar.',
+    `Nadie supo de dónde la sacó. Dicen que cayó del cielo una noche de tormenta. Antes de su último viaje, Don Ciriaco ${reparto} y dejó la brújula dormida, esperando.`,
+    `Hoy la señal volvió a encenderse… adentro de este teléfono. ${quienes ? `${quienes}: el` : 'El'} rastreador ${RASTREADOR} los eligió a ustedes. Descifren las transmisiones del gaucho, exploren el terreno y encuentren el tesoro antes de que la señal se apague.`,
+  ].join('\n\n');
+}
+
+/** Lo que dice el gaucho al abrir cada transmisión. */
+export function transmision(i, n) {
   if (i === 0) {
-    return '«Si estás leyendo esto, mi cuaderno encontró buenas manos. Pero mi brújula no despierta con cualquiera. Primero respondeme:»';
+    return '«Si reciben esto, mi brújula encontró buenas manos. Pero no despierta con cualquiera. Primero respóndanme:»';
   }
   if (i === n - 1) {
-    return '«Ya casi. La última parte la escondí donde solo llegan los que no aflojan. Un acertijo más y la brújula es tuya:»';
+    return '«Última transmisión. Lo mejor lo guardé para quienes no aflojan. Un acertijo más y la brújula es de ustedes:»';
   }
-  return '«Vas bien, pero el campo todavía guarda secretos. La brújula se volvió a dormir. Despertala con esto:»';
-}
-
-export function hallazgo(i, n) {
-  if (n === 1) return '¡Encontraron el tesoro de Don Ciriaco!';
-  if (i === n - 1) return '¡Encontraron la última parte del tesoro!';
-  return `¡Encontraron la ${ordinal(i).toLowerCase()} parte del tesoro!`;
+  return '«Van bien, pero la señal se volvió a dormir. Despiértenla con esto:»';
 }
 
 export function final(anfitrion) {
-  const quien = anfitrion || 'quien armó el juego';
+  const quien = anfitrion || 'quien dirigió la misión';
   return [
     'El tesoro volvió a estar completo. Don Ciriaco decía que su brújula apuntaba a lo que uno más quería encontrar, y los trajo hasta acá.',
-    `Ahora mostrale esta pantalla a ${quien} para cobrar los premios.`,
+    `Misión cumplida. Ahora muéstrenle esta pantalla a ${quien} para cobrar los premios.`,
   ];
 }
 
 export const FALLOS = [
-  'Don Ciriaco niega con la cabeza. Probá otra vez.',
-  'Mmm… por ahí no es. Leelo de nuevo, despacio.',
+  'Señal rechazada. Don Ciriaco niega con la cabeza: prueben otra vez.',
+  'Por ahí no es. Léanlo de nuevo, despacio.',
   'Casi, casi. O no tanto. ¡Otra vez!',
 ];
 
@@ -63,7 +72,7 @@ export const ACERTIJOS = [
   { id: 'reloj', texto: 'Tengo agujas y no coso, tengo números y no sé contar. ¿Qué soy?', respuestas: ['reloj'] },
 ];
 
-/** Acertijo que le toca a un escondite: el propio, el elegido del banco o uno por defecto. */
+/** Acertijo que le toca a un lugar: el propio, el elegido del banco o uno por defecto. */
 export function acertijoDe(stop, i) {
   const a = stop?.acertijo ?? {};
   if (a.texto && Array.isArray(a.respuestas) && a.respuestas.length) {
