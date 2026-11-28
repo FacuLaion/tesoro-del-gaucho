@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { normalize, matches, letterHint } from '../src/js/text.js';
-import { ACERTIJOS, acertijoDe, intro, hallazgo } from '../src/js/story.js';
+import { ACERTIJOS, acertijoDe, generarHistoria, enumerar } from '../src/js/story.js';
 
 test('normalize ignora mayúsculas, tildes, signos y artículos', () => {
   assert.equal(normalize('  El MAÍZ!! '), 'maiz');
@@ -50,9 +50,19 @@ test('acertijoDe elige el propio, el del banco o uno por defecto', () => {
   assert.equal(acertijoDe({}, ACERTIJOS.length).id, ACERTIJOS[0].id);
 });
 
-test('la historia se adapta a la cantidad de escondites', () => {
-  assert.match(intro(3)[1], /tres partes/);
-  assert.match(intro(1)[1], /una sola parte/);
-  assert.match(hallazgo(0, 3), /primera parte/);
-  assert.match(hallazgo(2, 3), /última parte/);
+test('enumerar une nombres con comas y con «y» o «e»', () => {
+  assert.equal(enumerar([]), '');
+  assert.equal(enumerar(['Ana']), 'Ana');
+  assert.equal(enumerar(['Ana', 'Beto']), 'Ana y Beto');
+  assert.equal(enumerar(['Ana', ' Beto ', '', 'Inés']), 'Ana, Beto e Inés');
+});
+
+test('la historia se arma con los nombres y la cantidad de tesoros', () => {
+  const h = generarHistoria({ exploradores: ['Mateo', 'Lola'], tesoros: 3 });
+  assert.equal(h.split('\n\n').length, 3);
+  assert.match(h, /tres partes/);
+  assert.match(h, /Mateo y Lola: el rastreador/);
+  const sola = generarHistoria({ tesoros: 1 });
+  assert.match(sola, /escondió su tesoro en esta chacra/);
+  assert.match(sola, /El rastreador/);
 });
