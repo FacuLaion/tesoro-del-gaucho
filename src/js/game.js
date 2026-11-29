@@ -240,12 +240,13 @@ export function startGame(game, id, { canEdit = false } = {}) {
     const ultimo = i === n - 1;
     const esTesoro = stop.tipo === 'tesoro';
     const k = tesoros.indexOf(stop) + 1;
+    const unico = tesoros.length === 1;
     render(`<section class="pantalla centro">${barra()}
       <p class="emblema" aria-hidden="true">${esTesoro ? '◆' : '◇'}</p>
       <p class="etiqueta">${esc(stop.icono)} ${esc(stop.nombre)}</p>
-      <h1>${esTesoro ? `Tesoro ${k} de ${tesoros.length} desbloqueado` : 'Pista recuperada'}</h1>
+      <h1>${!esTesoro ? 'Pista recuperada' : unico ? '¡Tesoro encontrado!' : `Tesoro ${k} de ${tesoros.length} desbloqueado`}</h1>
       <p class="estrellas grande" aria-label="${prog.estrellas[i]} de ${MAX_ESTRELLAS} estrellas">${stars(prog.estrellas[i] ?? 1)}</p>
-      ${esTesoro && stop.premio ? `<div class="panel premio"><p class="etiqueta">Este tesoro vale por</p><p class="premio-texto">${esc(stop.premio)}</p></div>` : ''}
+      ${esTesoro && stop.premio ? `<div class="panel premio"><p class="etiqueta">${unico ? 'El tesoro de Don Ciriaco' : 'Este tesoro vale por'}</p><p class="premio-texto">${esc(stop.premio)}</p></div>` : ''}
       ${esTesoro ? '' : '<div class="panel"><p>La señal se mueve: hay una nueva transmisión del gaucho.</p></div>'}
       <button id="seguir" class="btn principal">${ultimo ? 'Ver el final' : 'Siguiente transmisión'}</button>
     </section>`);
@@ -273,8 +274,8 @@ export function startGame(game, id, { canEdit = false } = {}) {
         ${terreno ? `<div><strong>${explorado()}%</strong><span class="etiqueta">Explorado</span></div>` : ''}
         <div><strong>${revelados.size}/${stops.length}</strong><span class="etiqueta">Lugares</span></div>
       </div>
-      <div class="panel">${H.final(game.anfitrion).map((p) => `<p>${esc(p)}</p>`).join('')}</div>
-      ${tesoros.length ? `<div class="panel"><p class="etiqueta">Premios ganados</p>
+      <div class="panel">${H.final(game.anfitrion, tesoros.length).map((p) => `<p>${esc(p)}</p>`).join('')}</div>
+      ${tesoros.length ? `<div class="panel"><p class="etiqueta">${tesoros.length === 1 ? 'Tesoro encontrado' : 'Premios ganados'}</p>
         <ol class="premios">${tesoros.map((s) => `<li><span>${esc(s.premio || 'Parte del tesoro')}</span>
           <span class="estrellas">${stars(prog.estrellas[etapas.indexOf(s)] ?? 1)}</span></li>`).join('')}</ol></div>` : ''}
       ${htmlMapa()}

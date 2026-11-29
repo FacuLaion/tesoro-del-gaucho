@@ -1,7 +1,15 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { normalize, matches, letterHint } from '../src/js/text.js';
-import { ACERTIJOS, acertijoDe, generarHistoria, enumerar } from '../src/js/story.js';
+import { ACERTIJOS, acertijoDe, generarHistoria, enumerar, final } from '../src/js/story.js';
+
+test('el final cambia según haya un tesoro o varios', () => {
+  const uno = final('Pacuno', 1).join(' ');
+  assert.match(uno, /Pacuno/);
+  assert.doesNotMatch(uno, /premios|completo/);
+  assert.match(final('Pacuno', 3).join(' '), /cobrar los premios/);
+  assert.match(final('', 1).join(' '), /quien dirigió la misión/);
+});
 
 test('normalize ignora mayúsculas, tildes, signos y artículos', () => {
   assert.equal(normalize('  El MAÍZ!! '), 'maiz');
