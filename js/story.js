@@ -42,8 +42,15 @@ export function transmision(i, n) {
   return '«Van bien, pero la señal se volvió a dormir. Despiértenla con esto:»';
 }
 
-export function final(anfitrion) {
+/** Cierre de la misión. Con un solo tesoro no hay partes que juntar ni premios que cobrar. */
+export function final(anfitrion, tesoros = 2) {
   const quien = anfitrion || 'quien dirigió la misión';
+  if (tesoros <= 1) {
+    return [
+      'El tesoro de Don Ciriaco ya tiene nuevos dueños. Él decía que su brújula apuntaba a lo que uno más quería encontrar, y los trajo hasta acá.',
+      `Misión cumplida. Muéstrenle esta pantalla a ${quien}: quiere ver cómo les fue.`,
+    ];
+  }
   return [
     'El tesoro volvió a estar completo. Don Ciriaco decía que su brújula apuntaba a lo que uno más quería encontrar, y los trajo hasta acá.',
     `Misión cumplida. Ahora muéstrenle esta pantalla a ${quien} para cobrar los premios.`,
