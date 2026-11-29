@@ -135,6 +135,20 @@ export async function fetchGame(id, { borradores = false } = {}) {
 }
 
 /**
+ * Marca de la última edición de la misión en la nube.
+ * @returns {Promise<number|null>} null si no se pudo consultar
+ */
+export async function fetchVersion(id) {
+  if (!esRemoto()) return null;
+  try {
+    const v = await rpc('tesoro_version', { p_id: id });
+    return Number.isFinite(v) ? v : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
  * Guarda la misión. Solo funciona con la clave de director correcta.
  * @returns {Promise<boolean>} false si la clave no es válida
  */
