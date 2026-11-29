@@ -42,6 +42,9 @@ export function pantallaBusqueda(ctx) {
   const quedan = ayudas.length - abiertas.length;
   const conZona = abiertas.includes('zona');
   const hist = [];
+  // Sin palabra secreta, una pista se desbloquea al llegar al lugar: lo comprueba el GPS.
+  const porLlegada = !stop.codigo && stop.tipo !== 'tesoro';
+  let intentos = 0;
   let estabaCerca = false;
   let flecha = 0;
   let rosa = 0;
@@ -70,10 +73,10 @@ export function pantallaBusqueda(ctx) {
     <div id="ayudas">${abiertas.map((a) => vistaAyuda(a, stop)).join('')}</div>
     ${quedan ? `<button id="pedir" class="btn">Pedir ayuda (cuesta 1 ★ · ${quedan === 1 ? 'queda 1' : `quedan ${quedan}`})</button>` : ''}
     <form id="f-hallazgo" class="panel hallazgo">
-      <p class="etiqueta">¿Lo encontraron?</p>
+      <p class="etiqueta">${porLlegada ? '¿Llegaron al lugar?' : '¿Lo encontraron?'}</p>
       ${stop.codigo ? `<label class="campo">Palabra secreta escondida en el lugar
         <input id="codigo" autocomplete="off" autocapitalize="characters" spellcheck="false"></label>` : ''}
-      <button class="btn principal">¡Lo encontramos!</button>
+      <button class="btn principal">${porLlegada ? 'Captar la señal' : '¡Lo encontramos!'}</button>
       <p id="msg" class="msg" role="status"></p>
     </form>
   </section>`);
@@ -89,6 +92,14 @@ export function pantallaBusqueda(ctx) {
         $('#msg').textContent = 'Esa no es la palabra secreta. Fíjense bien en el papelito escondido.';
         return;
       }
+    } else if (!estabaCerca && porLlegada) {
+      // El GPS puede fallar bajo techo: después de tres intentos dejamos pasar con una confirmación.
+      intentos += 1;
+      if (intentos < 3) {
+        $('#msg').textContent = 'El rastreador todavía no capta la señal. Acérquense hasta que diga «quema» y prueben de nuevo.';
+        return;
+      }
+      if (!confirm(`El rastreador no logra confirmar la llegada. ¿Están parados en «${stop.nombre}»?`)) return;
     } else if (!estabaCerca && !confirm('El rastreador dice que todavía no llegaron. ¿Seguro que ya lo tienen en la mano?')) {
       return;
     }
@@ -127,7 +138,9 @@ export function pantallaBusqueda(ctx) {
     const nivel = cerca ? SEGMENTOS : Math.round(SEGMENTOS * Math.max(0, 1 - d / ALCANCE_SENAL_M));
     [...$('#senal').children].forEach((seg, i) => seg.classList.toggle('on', i < nivel));
     if (cerca) {
-      $('#aviso').textContent = 'Están encima. Guarden el teléfono y busquen con los ojos.';
+      $('#aviso').textContent = porLlegada
+        ? 'Llegaron. Toquen «Captar la señal» para recibir la próxima transmisión.'
+        : 'Están encima. Guarden el teléfono y busquen con los ojos.';
       if (!estabaCerca) vibrate([200, 100, 200]);
     } else if (h === null) {
       $('#aviso').textContent = `Caminen unos pasos para que la flecha se oriente. La señal viene del ${cardinal(bearingDeg(pos, stop))}.`;
