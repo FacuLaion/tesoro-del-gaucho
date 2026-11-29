@@ -6,6 +6,7 @@ import { CONFIG } from './config.js';
 import { fetchGame } from './store.js';
 import { startGame } from './game.js';
 import { startDirector } from './director.js';
+import { vigilarCambios } from './actualizar.js';
 import { TITULO } from './story.js';
 import { render, storage } from './ui.js';
 
@@ -56,6 +57,7 @@ async function iniciar() {
     return;
   }
   startGame(game, id, { canEdit: Boolean(clave) });
+  vigilarCambios(id, game.actualizado);
 }
 
 window.addEventListener('hashchange', () => location.reload());
