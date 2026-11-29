@@ -118,7 +118,7 @@ export function formularioLugar(original, { alGuardar, alCancelar }) {
           <select name="icono">${[...new Set([s.icono, ...ICONOS])].map((i) => `<option ${i === s.icono ? 'selected' : ''}>${esc(i)}</option>`).join('')}</select></label>
         <label class="campo crece">Qué hay acá
           <select name="tipo">
-            <option value="pista" ${s.tipo === 'pista' ? 'selected' : ''}>Pista (un papelito que lleva a otro lugar)</option>
+            <option value="pista" ${s.tipo === 'pista' ? 'selected' : ''}>Pista (un paso que lleva a otro lugar)</option>
             <option value="tesoro" ${s.tipo === 'tesoro' ? 'selected' : ''}>Tesoro (un premio)</option>
             <option value="referencia" ${s.tipo === 'referencia' ? 'selected' : ''}>Nada: solo aparece en el mapa</option>
           </select></label>
@@ -154,9 +154,9 @@ export function formularioLugar(original, { alGuardar, alCancelar }) {
         <textarea name="pistaExtra" maxlength="300" rows="2">${esc(s.pistaExtra)}</textarea></label>
       <label class="campo" data-premio>Premio
         <input name="premio" maxlength="120" placeholder="Ej.: Vale por un helado" value="${esc(s.premio)}"></label>
-      <label class="campo">Palabra secreta <small>(opcional, recomendada)</small>
+      <label class="campo">Palabra secreta <small>(opcional)</small>
         <input name="codigo" maxlength="30" autocapitalize="characters" placeholder="Ej.: FACÓN" value="${esc(s.codigo)}"></label>
-      <p class="nota">Escribila en un papelito y escondela en el lugar: la tienen que ingresar para demostrar que lo encontraron.</p>
+      <p class="nota">Si la dejás vacía, el paso se desbloquea cuando el GPS ve que llegaron al lugar. Si ponés una, escribila en un papelito y escondela ahí: la tienen que ingresar para avanzar.</p>
     </div>
     <p id="msg" class="msg" role="alert"></p>
     <div class="fila">

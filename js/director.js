@@ -251,7 +251,7 @@ export async function startDirector(id, clave) {
       <div class="panel"><h2>Lista para esconder</h2>
         ${listos.length ? `<ol class="lista">${listos.map((s) => `<li><div><strong>${esc(s.icono)} ${esc(s.nombre)}</strong>
           <span class="tipo ${s.tipo}">${NOMBRE_TIPO[s.tipo]}</span>
-          <small>${s.codigo ? `Papelito con la palabra: <b>${esc(s.codigo)}</b>` : 'Sin palabra secreta'}${s.tipo === 'tesoro' ? ` · Premio: ${esc(s.premio || '—')}` : ''}</small></div></li>`).join('')}</ol>`
+          <small>${s.codigo ? `Papelito con la palabra: <b>${esc(s.codigo)}</b>` : s.tipo === 'tesoro' ? 'Sin papelito' : 'Sin papelito: se desbloquea al llegar'}${s.tipo === 'tesoro' ? ` · Premio: ${esc(s.premio || '—')}` : ''}</small></div></li>`).join('')}</ol>`
           : '<p>Acá vas a ver qué papelito y qué premio va en cada lugar.</p>'}
       </div>
       <div class="panel qr-tarjeta"><h2>QR para los exploradores</h2>
